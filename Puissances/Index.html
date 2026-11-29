@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Manipulation des puissances — Version 9.1</title>
+<style>
+:root{font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#202633;background:#f5f7fb}
+*{box-sizing:border-box}
+body{margin:0;padding:24px}
+main{max-width:850px;margin:auto;display:flex;flex-direction:column;gap:16px}
+h1{font-size:1.45rem;margin:0}
+.panel{background:white;border:1px solid #dce1ea;border-radius:14px;padding:18px;box-shadow:0 2px 8px #1720330a}
+.expression{display:flex;justify-content:center;align-items:center;gap:5px;flex-wrap:wrap;font-size:1.55rem;min-height:120px}
+.fraction{display:flex;flex-direction:column;align-items:stretch;gap:7px;min-width:220px}
+.side{min-height:48px;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:9px;padding:8px;border-radius:9px}
+.bar{height:2px;background:#202633;width:100%}
+.factor{display:inline-flex;align-items:flex-start;padding:5px 4px;border-radius:6px;cursor:pointer;white-space:nowrap;user-select:none}
+.factor.selected{background:#e8efff;outline:2px solid #5277d5}
+sup{font-size:.68em;line-height:1;margin-left:1px}
+.paren{cursor:pointer;border-radius:5px;padding:3px 1px}
+.paren.armed{background:#e8efff;outline:2px solid #5277d5}
+button{border:1px solid #cbd2df;border-radius:9px;padding:9px 14px;font-size:14px;background:white;cursor:pointer}
+button.primary{background:#315fc4;color:white;border-color:#315fc4}
+button:disabled{opacity:.4;cursor:not--allowed}
+.actions{display:flex;gap:9px;flex-wrap:wrap}
+.hint{font-size:13px;color:#626d7d;line-height:1.5}
+.rules{display:flex;flex-direction:column;gap:8px}
+.rule{padding:10px 12px;border-radius:8px;background:#f1f3f7;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:14px;overflow-wrap:anywhere;line-height:1.8}
+.rule sup{font-size:.75em}
+.status{font-size:13px;color:#526078}
+@media(max-width:520px){body{padding:12px}.panel{padding:12px}.expression{font-size:1.25rem}.fraction{min-width:180px}}
+</style>
+</head>
+<body>
+<main>
+  <h1><b><a href="../index.html">home</a> </b></h1>
+  <h1>Manipulation des puissances</h1>
+  <div class="panel">
+    <div class="expression">
+      <span class="paren" data-action="outer-paren">(</span>
+      <div class="fraction" id="fraction"></div>
+      <span class="paren" data-action="outer-paren">)</span>
+      <sup class="factor" data-action="outer-exp" id="outerPower">−6</sup>
+    </div>
+    <div class="hint" id="instruction">Clique sur un exposant, puis sur les parenthèses correspondantes. Clique sur deux facteurs de même base pour les regrouper. Tu peux aussi faire glisser un facteur à travers la barre.</div>
+  </div>
+  <div class="actions">
+    <button class="primary" id="newExpression">Nouvelle expression</button>
+    <button id="undo">↶ Annuler</button>
+    <button id="reset">Réinitialiser</button>
+  </div>
+  <div class="panel">
+    <strong>Règles utilisées</strong>
+    <div class="rules" id="rules" style="margin-top:10px"><div class="hint">Les règles apparaîtront ici.</div></div>
+  </div>
+  <div class="status">Astuce : pour distribuer une puissance, sélectionne d'abord son exposant, puis clique sur une parenthèse.</div>
+</main>
+<script>
+(()=>{
+const root=document.querySelector('main');
+const rand=(min,max)=>Math.floor(Math.random()*(max-min+1))+min;
+const initial=()=>{
+ const letters=['a','b','c','d','e','f'];
+ for(let i=letters.length-1;i>0;i--){const j=rand(0,i);[letters[i],letters[j]]=[letters[j],letters[i]];}
+ const [a,b,c,d]=letters;
+ return {
+  num:[{base:a,exp:rand(-3,3)||2},{base:b,exp:rand(2,4)},{type:'group',exp:rand(2,5),inside:[{base:c,exp:rand(2,4)},{base:d,exp:rand(2,4)}]}],
+  den:[{base:a,exp:rand(-3,-1)},{base:b,exp:rand(-3,3)||-2},{base:c,exp:rand(-3,-1)},{base:b,exp:rand(2,4)}],
+  outer:-rand(2,6),outerArmed:false,groupArmed:null,selected:null
+ };
+};
+let currentInitial=initial(),s=copyInitial(currentInitial),history=[],rules=[];
+function copyInitial(x){return JSON.parse(JSON.stringify(x));}
+const copy=x=>JSON.parse(JSON.stringify(x));
+const fmt=n=>String(n).replace('-','−');
+const pow=(b,e)=>e===0?'1':e===1?b:b+'<sup>'+fmt(e)+'</sup>';
+function save(){history.push({s:copy(s),rules:rules.slice()});}
+function addRule(t){rules.push(t);}
+function factorHTML(f,side,i){
+ if(f.type==='group'){
+  return `<span class="factor" draggable="true" data-action="factor" data-side="${side}" data-index="${i}"><span class="paren ${s.groupArmed===side+':'+i?'armed':''}" data-action="group-paren" data-side="${side}" data-index="${i}">(</span>${f.inside.map(x=>pow(x.base,x.exp)).join(' · ')}<span class="paren ${s.groupArmed===side+':'+i?'armed':''}" data-action="group-paren" data-side="${side}" data-index="${i}">)</span><sup data-action="group-exp" data-side="${side}" data-index="${i}">${fmt(f.exp)}</sup></span>`;
+ }
+ return `<span class="factor ${s.selected===side+':'+i?'selected':''}" draggable="true" data-action="factor" data-side="${side}" data-index="${i}">${pow(f.base,f.exp)}</span>`;
+}
+function render(){
+ document.querySelector('#fraction').innerHTML=`<div class="side" data-drop="num">${s.num.length?s.num.map((f,i)=>factorHTML(f,'num',i)).join(' · '):'1'}</div><div class="bar"></div><div class="side" data-drop="den">${s.den.length?s.den.map((f,i)=>factorHTML(f,'den',i)).join(' · '):'1'}</div>`;
+ const outer=document.querySelector('#outerPower');
+ if(s.outer===null){outer.hidden=true;outer.textContent='';}
+ else{outer.hidden=false;outer.textContent=fmt(s.outer);}
+ document.querySelectorAll('[data-action="outer-paren"]').forEach(x=>x.classList.toggle('armed',s.outerArmed));
+ document.querySelector('#undo').disabled=!history.length;
+ document.querySelector('#rules').innerHTML=rules.length?rules.slice(-8).map(x=>`<div class="rule">${x}</div>`).join(''):'<div class="hint">Les règles apparaîtront ici.</div>';
+ document.querySelector('#instruction').textContent=s.outerArmed?'Puissance extérieure sélectionnée : clique sur une grande parenthèse pour distribuer la puissance.':s.groupArmed?'Puissance du groupe sélectionnée : clique sur une petite parenthèse pour distribuer la puissance.':'Clique sur un exposant, puis sur les parenthèses correspondantes. Clique sur deux facteurs de même base pour les regrouper, ou glisse un facteur à travers la barre.';
+}
+function invertOuter(){
+ if(s.outer===null)return;
+ save();const old=s.outer;[s.num,s.den]=[s.den,s.num];s.outer=-old;
+ addRule(`<span>(A / B)<sup>${fmt(old)}</sup> = (B / A)<sup>${fmt(s.outer)}</sup></span>`);
+ s.outerArmed=true;s.groupArmed=null;s.selected=null;
+}
+function distributeOuter(){
+ if(s.outer===null)return;
+ save();const n=s.outer,oldNum=copy(s.num),oldDen=copy(s.den);
+ s.num=s.num.map(f=>({...f,exp:f.exp*n}));
+ s.den=s.den.map(f=>({...f,exp:f.exp*n}));
+ oldNum.forEach(f=>{
+  if(f.type==='group'){
+   const inside=f.inside.map(x=>pow(x.base,x.exp)).join(' · ');
+   addRule(`[( ${inside} )<sup>${fmt(f.exp)}</sup>]<sup>${fmt(n)}</sup> = (${inside})<sup>${fmt(f.exp*n)}</sup>`);
+  }else addRule(`${f.base}<sup>${fmt(f.exp)} · ${fmt(n)}</sup> = ${pow(f.base,f.exp*n)}`);
+ });
+ oldDen.forEach(f=>{if(f.type!=='group')addRule(`${f.base}<sup>${fmt(f.exp)} · ${fmt(n)}</sup> = ${pow(f.base,f.exp*n)}`)});
+ s.outer=null;s.outerArmed=false;s.selected=null;
+}
+function distributeGroup(side,i){
+ save();const f=s[side][i],n=f.exp;
+ f.inside.forEach(x=>addRule(`${x.base}<sup>${fmt(x.exp)} · ${fmt(n)}</sup> = ${pow(x.base,x.exp*n)}`));
+ s[side].splice(i,1,...f.inside.map(x=>({base:x.base,exp:x.exp*n})));
+ s.groupArmed=null;s.selected=null;
+}
+function combine(sa,ia,sb,ib){
+ const a=s[sa][ia],b=s[sb][ib];if(!a||!b||a.type==='group'||b.type==='group'||a.base!==b.base)return;
+ save();let total,resultSide,expression;
+ if(sa===sb){total=a.exp+b.exp;resultSide=sa;expression=`${a.base}<sup>${fmt(a.exp)} + ${fmt(b.exp)} = ${fmt(total)}</sup>`;}
+ else{total=sa==='num'?a.exp-b.exp:b.exp-a.exp;resultSide='num';expression=`${a.base}<sup>${fmt(a.exp)} − (${fmt(b.exp)}) = ${fmt(total)}</sup>`;}
+ addRule(expression+(total===0?' = 1':' = '+pow(a.base,total)));
+ const indexes={num:[],den:[]};indexes[sa].push(ia);indexes[sb].push(ib);
+ Object.keys(indexes).forEach(k=>[...new Set(indexes[k])].sort((x,y)=>y-x).forEach(i=>s[k].splice(i,1)));
+ if(total!==0)s[resultSide].push({base:a.base,exp:total});
+ s.selected=null;s.groupArmed=null;s.outerArmed=false;
+}
+root.addEventListener('click',e=>{
+ const el=e.target.closest('[data-action]');if(!el||!root.contains(el))return;
+ const act=el.dataset.action,side=el.dataset.side,i=Number(el.dataset.index);
+ if(act==='outer-exp'){invertOuter();render();return;}
+ if(act==='outer-paren'){if(s.outerArmed){distributeOuter();render();}return;}
+ if(act==='group-exp'){s.groupArmed=side+':'+i;s.outerArmed=false;s.selected=null;render();return;}
+ if(act==='group-paren'){if(s.groupArmed===side+':'+i){distributeGroup(side,i);render();}return;}
+ if(act==='factor'){
+  if(s.selected){
+   const [oldSide,oldIndex]=s.selected.split(':');
+   if(oldSide===side && Number(oldIndex)===i){
+    // Recliquer sur le facteur sélectionné annule la sélection.
+    s.selected=null;
+   }else{
+    combine(oldSide,Number(oldIndex),side,i);
+   }
+  }else{
+   s.selected=side+':'+i;s.outerArmed=false;s.groupArmed=null;
+  }
+  render();
+ }
+});
+let dragged=null;
+root.addEventListener('dragstart',e=>{
+ const el=e.target.closest('[data-action="factor"]');if(!el)return;
+ dragged={side:el.dataset.side,index:Number(el.dataset.index)};
+ e.dataTransfer.setData('text/plain','factor');
+});
+root.addEventListener('dragover',e=>{if(e.target.closest('[data-drop]'))e.preventDefault();});
+root.addEventListener('drop',e=>{
+ const target=e.target.closest('[data-drop]');if(!target||!dragged)return;e.preventDefault();
+ const from=dragged.side,to=target.dataset.drop,i=dragged.index;dragged=null;
+ if(from===to||!s[from][i])return;
+ save();const f=s[from][i],oldExp=f.exp;
+ const base=f.type==='group'?'('+f.inside.map(x=>pow(x.base,x.exp)).join(' · ')+')':f.base;
+ const oldFactor=base+(oldExp===1?'':'<sup>'+fmt(oldExp)+'</sup>');
+ s[from].splice(i,1);f.exp=-f.exp;s[to].push(f);
+ const newFactor=base+(f.exp===1?'':'<sup>'+fmt(f.exp)+'</sup>');
+ const fraction=(top,bottom)=>`<span style="display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle"><span>${top}</span><span style="border-top:1px solid currentColor;width:100%"></span><span>${bottom}</span></span>`;
+ if(from==='num')addRule(`${fraction(oldFactor,'1')} = ${fraction('1',newFactor)}`);
+ else addRule(`${fraction('1',oldFactor)} = ${fraction(newFactor,'1')}`);
+ s.selected=null;s.groupArmed=null;s.outerArmed=false;render();
+});
+document.querySelector('#undo').addEventListener('click',()=>{const h=history.pop();if(!h)return;s=h.s;rules=h.rules;render();});
+document.querySelector('#newExpression').addEventListener('click',()=>{
+ currentInitial=initial();s=copyInitial(currentInitial);history=[];rules=[];render();
+});
+document.querySelector('#reset').addEventListener('click',()=>{s=copyInitial(currentInitial);history=[];rules=[];render();});
+render();
+})();
+</script>
+</body>
+</html>
